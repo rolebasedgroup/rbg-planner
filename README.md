@@ -101,18 +101,32 @@ failure modes -- follow the
 
 ### Install with Helm
 
+Install a released chart from GHCR:
+
+```bash
+helm install rbg-planner oci://ghcr.io/rolebasedgroup/charts/rbg-planner --version 0.1.0 \
+  -n rbg-system --create-namespace
+```
+
+Or install from the local chart directory:
+
 ```bash
 helm install rbg-planner ./charts/rbg-planner -n rbg-system --create-namespace
 ```
 
-Override defaults as needed:
+All images default to the chart's `appVersion` (for example, `0.1.0`). Those
+tags exist once the matching release has been published, so installing from
+the local chart directory before that release requires explicit tags. Override
+the registry or tag as needed:
 
 ```bash
 helm install rbg-planner ./charts/rbg-planner -n rbg-system --create-namespace \
   --set image.repository=<your-registry>/rbg-planner-operator \
-  --set image.tag=v0.1.0 \
-  --set planner.image=<your-registry>/rbg-planner:v0.1.0 \
-  --set profiler.image=<your-registry>/rbg-profiler:v0.1.0 \
+  --set image.tag=0.1.0 \
+  --set planner.image.repository=<your-registry>/rbg-planner \
+  --set planner.image.tag=0.1.0 \
+  --set profiler.image.repository=<your-registry>/rbg-profiler \
+  --set profiler.image.tag=0.1.0 \
   --set prometheus.endpoint=http://prometheus.monitoring.svc:9090
 ```
 
@@ -120,9 +134,12 @@ Key configurable values (`charts/rbg-planner/values.yaml`):
 
 | Value | Default | Description |
 |-------|---------|-------------|
-| `image.repository` | `ghcr.io/rolebasedgroup/rbg-planner-operator` | Operator image |
-| `planner.image` | `ghcr.io/rolebasedgroup/rbg-planner:latest` | Planner image (deployed per CR) |
-| `profiler.image` | `ghcr.io/rolebasedgroup/rbg-profiler:latest` | Profiler image (Job per CR) |
+| `image.repository` | `ghcr.io/rolebasedgroup/rbg-planner-operator` | Operator image repository |
+| `image.tag` | `""` (falls back to `appVersion`) | Operator image tag |
+| `planner.image.repository` | `ghcr.io/rolebasedgroup/rbg-planner` | Planner image repository (deployed per CR) |
+| `planner.image.tag` | `""` (falls back to `appVersion`) | Planner image tag |
+| `profiler.image.repository` | `ghcr.io/rolebasedgroup/rbg-profiler` | Profiler image repository (Job per CR) |
+| `profiler.image.tag` | `""` (falls back to `appVersion`) | Profiler image tag |
 | `prometheus.endpoint` | `http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090` | Prometheus URL |
 | `leaderElection.enabled` | `true` | Enable leader election for HA |
 

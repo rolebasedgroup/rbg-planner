@@ -22,7 +22,7 @@ spec:
       {{- end }}
       containers:
       - name: operator
-        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         args:
         - --metrics-bind-address=:{{ .Values.metrics.port }}
@@ -31,10 +31,10 @@ spec:
         - --leader-elect
         {{- end }}
         {{- if .Values.planner.image }}
-        - --planner-image={{ .Values.planner.image }}
+        - --planner-image={{ .Values.planner.image.repository }}:{{ .Values.planner.image.tag | default .Chart.AppVersion }}
         {{- end }}
         {{- if .Values.profiler.image }}
-        - --profiler-image={{ .Values.profiler.image }}
+        - --profiler-image={{ .Values.profiler.image.repository }}:{{ .Values.profiler.image.tag | default .Chart.AppVersion }}
         {{- end }}
         {{- if .Values.prometheus.endpoint }}
         - --prometheus-endpoint={{ .Values.prometheus.endpoint }}

@@ -1,0 +1,108 @@
+name: Release Chart
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to publish the chart for (e.g. 0.1.0-alpha.1). A leading v is removed. Chart.yaml is not checked on manual runs.'
+        required: true
+
+env:
+  CHART_DIR: charts/rbg-planner
+  CHART_OCI_REPOSITORY: oci://ghcr.io/${{ github.repository_owner }}/charts
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  release-chart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Determine chart version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG"
+          else
+            TAG="$INPUT_TAG"
+          fi
+          # Published versions never carry a leading v, whichever trigger supplied them.
+          VERSION="${TAG#v}"
+          if [ -z "$VERSION" ]; then
+            echo "Could not derive a version from tag '$TAG'" >&2
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid chart version: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Verify chart version matches release tag
+        if: github.event_name == 'release'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          CHART_VERSION=$(helm show chart "$CHART_DIR" | sed -n 's/^version: *//p')
+          APP_VERSION=$(helm show chart "$CHART_DIR" | sed -n 's/^appVersion: *//p' | tr -d '"')
+          if [ "$CHART_VERSION" != "$VERSION" ]; then
+            echo "Chart version ($CHART_VERSION) does not match release version ($VERSION). Update $CHART_DIR/Chart.yaml." >&2
+            exit 1
+          fi
+          if [ "$APP_VERSION" != "$VERSION" ]; then
+            echo "Chart appVersion ($APP_VERSION) does not match release version ($VERSION). Update $CHART_DIR/Chart.yaml." >&2
+            exit 1
+          fi
+
+      - name: Lint chart
+        run: make helm-lint
+
+      - name: Package chart
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          helm package "$CHART_DIR" --destination dist \
+            --version "$VERSION" --app-version "$VERSION"
+
+      - name: Login to GHCR
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GHCR_USER" --password-stdin
+
+      - name: Push chart to GHCR
+        run: helm push dist/*.tgz "$CHART_OCI_REPOSITORY"
+
+      - name: Logout from GHCR
+        if: always()
+        run: helm registry logout ghcr.io
+
+      - name: Summary
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          {
+            echo "## Chart Release Summary"
+            echo ""
+            echo "- **Chart:** \`${CHART_OCI_REPOSITORY#oci://}/rbg-planner\`"
+            echo "- **Version:** $VERSION"
+            echo '```'
+            echo "helm install rbg-planner ${CHART_OCI_REPOSITORY}/rbg-planner --version $VERSION -n rbg-system --create-namespace"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
