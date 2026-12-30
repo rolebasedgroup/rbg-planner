@@ -1,4 +1,4 @@
-name: Docker Image Build and Push
+name: Release Images
 
 on:
   release:
@@ -6,34 +6,36 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Image tag (default: latest)'
-        required: false
-        default: 'latest'
+        description: 'Image tag to build and push (e.g. 0.1.0, or latest). A leading v is removed.'
+        required: true
 
 env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
   MULTIARCH_PLATFORMS: linux/amd64,linux/arm64
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   docker-build-push:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: operator
             context: .
             dockerfile: Dockerfile
-            image_suffix: rbg-planner-operator
+            image: rbg-planner-operator
           - name: planner
             context: python/planner
             dockerfile: python/planner/Dockerfile
-            image_suffix: rbg-planner
+            image: rbg-planner
           - name: profiler
             context: python/profiler
             dockerfile: python/profiler/Dockerfile
-            image_suffix: rbg-profiler
+            image: rbg-profiler
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -44,22 +46,47 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to Docker Hub
+      - name: Login to GHCR
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_SECRET }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Determine image tag
+      - name: Determine image tags
         id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_TAG: ${{ inputs.tag }}
+          IMAGE: ${{ env.REGISTRY }}/${{ matrix.image }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
+          set -euo pipefail
+          # Published tags never carry a leading v, whichever trigger supplied them.
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAGS=("${RELEASE_TAG#v}")
+            if [ "$RELEASE_PRERELEASE" != "true" ]; then
+              TAGS+=("latest")
+            fi
           else
-            TAG="${{ github.event.inputs.tag || 'latest' }}"
+            TAGS=("${INPUT_TAG#v}")
           fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "Image tag: $TAG"
+
+          refs=()
+          for tag in "${TAGS[@]}"; do
+            if ! [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "Invalid image tag: $tag" >&2
+              exit 1
+            fi
+            refs+=("${IMAGE}:${tag}")
+          done
+
+          {
+            echo "tags<<EOF"
+            printf '%s\n' "${refs[@]}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.name }}
         uses: docker/build-push-action@v5
@@ -68,16 +95,21 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: ${{ env.MULTIARCH_PLATFORMS }}
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image_suffix }}:${{ steps.meta.outputs.tag }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image_suffix }}:latest
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 
       - name: Summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "## ${{ matrix.name }} Image Build Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- **Tag:** ${{ steps.meta.outputs.tag }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Image:** \`${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.image_suffix }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Platforms:** ${{ env.MULTIARCH_PLATFORMS }}" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## ${{ matrix.name }} Image Build Summary"
+            echo ""
+            echo "- **Image:** \`${{ env.REGISTRY }}/${{ matrix.image }}\`"
+            echo "- **Platforms:** ${{ env.MULTIARCH_PLATFORMS }}"
+            echo "- **Pushed tags:**"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

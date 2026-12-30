@@ -3,7 +3,8 @@ replicaCount: 1
 # Operator image
 image:
   repository: ghcr.io/rolebasedgroup/rbg-planner-operator
-  tag: latest
+  # Defaults to .Chart.AppVersion when empty
+  tag: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -14,11 +15,17 @@ serviceAccount:
 
 # Planner image (deployed per AutoScaler CR)
 planner:
-  image: ghcr.io/rolebasedgroup/rbg-planner:latest
+  image:
+    repository: ghcr.io/rolebasedgroup/rbg-planner
+    # Defaults to .Chart.AppVersion when empty
+    tag: ""
 
 # Profiler image (Job created per AutoScaler CR)
 profiler:
-  image: ghcr.io/rolebasedgroup/rbg-profiler:latest
+  image:
+    repository: ghcr.io/rolebasedgroup/rbg-profiler
+    # Defaults to .Chart.AppVersion when empty
+    tag: ""
 
 # Prometheus endpoint for planner metrics collection
 prometheus:

@@ -52,7 +52,9 @@ update-helm: manifests ## Sync generated manifests to Helm chart.
 	mv -f charts/rbg-planner/templates/rbac/role.yaml charts/rbg-planner/templates/rbac/clusterrole.yaml
 
 helm-lint: ## Lint the Helm chart.
-	helm lint charts/rbg-planner/ --set prometheus.endpoint=http://test:9090
+	helm lint charts/rbg-planner/ --strict --set prometheus.endpoint=http://test:9090
+	helm lint charts/rbg-planner/ --strict --set prometheus.endpoint=http://test:9090 \
+		--set image.tag=0.0.0-ci --set planner.image.tag=0.0.0-ci --set profiler.image.tag=0.0.0-ci
 
 fmt: ## Run go fmt.
 	go fmt ./...
